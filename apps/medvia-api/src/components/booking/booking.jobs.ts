@@ -29,6 +29,12 @@ const SWEEPS = [
 	{ name: BookingJob.REMINDER_SWEEP, every: 60 * 60_000 },
 ];
 
+/**
+ * A failed sweep is kept for a week (at most 50) to read its error, then dropped — the same
+ * week as the per-booking jobs. Without the age, one network blip stayed in Redis for good.
+ */
+const SWEEP_KEEP_FAILED = { age: 7 * 24 * 60 * 60, count: 50 };
+
 /** Keeps a run that never started from stalling the queue state forever. */
 const PROMOTE_WAIT_MS = 5_000;
 
@@ -50,7 +56,7 @@ export class BookingJobs implements OnModuleInit {
 				.upsertJobScheduler(
 					sweep.name,
 					{ every: sweep.every },
-					{ name: sweep.name, opts: { removeOnComplete: true, removeOnFail: 50 } },
+					{ name: sweep.name, opts: { removeOnComplete: true, removeOnFail: SWEEP_KEEP_FAILED } },
 				)
 				.catch((err) => this.logger.warn(`sweep ${sweep.name} not scheduled: ${err.message}`));
 		}
