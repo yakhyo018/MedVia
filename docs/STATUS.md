@@ -7,6 +7,21 @@ _Last updated: 2026-10-15 — every planned backend milestone is done; frontend 
 Now the production release (frontend F9): `feature/seed-variety` (below) is ready, then a
 `DEMO_MODE` for production, Docker Compose files and the server (`medvia.tech`)._
 
+## Booking-queue "failed" badge: last 24 hours only (2026-12-01, branch `feature/queue-failed-window`)
+
+- The admin dashboard showed "1 failed" for weeks. The job was one `expiry-sweep` from 2026-11-03
+  16:31 KST that could not reach Atlas (`secureConnect` timed out after 30 s); every sweep after it
+  succeeded. Sweeps kept failures with `removeOnFail: 50` and no age, so the badge stayed red forever.
+- `batch-status.rules.ts` `recentFailures` + spec: the badge counts failed jobs whose `finishedOn`
+  is within 24 h (`getFailed`, newest 200). Sweeps now keep failures `{ age: 7 days, count: 50 }`,
+  the same week as the per-booking jobs. MedVia-next: the label reads "1 failed · 24 h" (5 locales).
+- Checked: tsc (API + batch), lint, 291 Jest tests, build; a throwaway local BullMQ queue — a
+  failed job counted, moved 25 h back, dropped from the count.
+- Production on 2026-11-25/26 (no code): 22,035 open slots added (until 2027-01-24, the nightly
+  `SLOT_TOPUP` job is planned, not built); `AI_MODEL_TRANSLATE` → `baidu/ernie-5.5-flash-preview:free`
+  (minimax was removed from OpenRouter). The OpenRouter key is free tier: 50 requests a day, shared
+  with local `.env`.
+
 ## Navi in production (2026-11-17, branch `feature/navi-deploy`, docs only)
 
 - Navi runs beside MedVia on the server: `medvia-navi` (Qwen2.5-0.5B + LoRA, bfloat16 on the CPU,

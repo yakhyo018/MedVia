@@ -2797,3 +2797,48 @@ to export again — until then Navi answered from content the site no longer sho
 5. **Why read MongoDB and not MedVia's GraphQL?** The batch already shares the schemas, needs no
    HTTP round trips or page limits, and can see deleted rows — the public API cannot, and those
    are exactly the ones to remove from Navi.
+
+## Booking queue: a "failed" count that means "broken now" (2026-12-01)
+
+**Problem.** The admin dashboard showed "Booking queue · 1 failed" for four weeks. The one failed
+job was an `expiry-sweep` from 2026-11-03: MongoDB Atlas did not finish the TLS handshake within
+30 s (`MongoServerSelectionError: Socket 'secureConnect' timed out`). Nothing was lost — the sweep
+runs every 5 minutes, and the next run did the work. But the badge counted every failed job Redis
+still held, and sweeps kept failures with `removeOnFail: 50`: a count, no age. A failure that
+heals itself stayed red forever, and a red badge that is always red teaches people to ignore it.
+
+**Alternatives.**
+1. Delete the job in Redis by hand — the badge clears, and the next network blip is back for good.
+2. Only add an age to `removeOnFail` — not enough on its own: BullMQ trims old failed jobs when
+   another job fails, so a rare failure still sits there until the next one.
+3. Count only recent failures, and give sweeps an age — chosen. The badge answers "is something
+   broken now?", and Redis does not keep a week-old error for longer than anyone reads it.
+
+**Code.**
+- `audit-log/batch-status.rules.ts` — `recentFailures(jobs, now)`: failed jobs whose `finishedOn`
+  is within `FAILED_WINDOW_MS` (24 h). Pure, so Jest covers the edge (exactly 24 h counts, one
+  millisecond more does not) and a job without `finishedOn`.
+- `audit-log/batch-status.service.ts` — `getJobCounts('delayed', 'waiting', 'active')` plus
+  `getFailed(0, 199)` (BullMQ returns the newest first), still inside the 1-second timeout.
+- `booking/booking.jobs.ts` — sweeps keep failures `{ age: 7 days, count: 50 }`, the same week as
+  the per-booking `expire` / `remind` jobs. `upsertJobScheduler` replaces the template on the next
+  boot, so the change takes effect with the deploy.
+- MedVia-next — the label says what it counts: "1 failed · 24 h".
+
+**How the sweeps work (why a failed sweep is not an incident).** Each booking gets an exact job:
+`expire-<id>` at its respond deadline, `remind-<id>` a day before the visit (3 attempts,
+exponential backoff). Adding one never fails the booking — if Redis is down, the job is simply
+missing. The sweeps (`expiry-sweep` every 5 min, `reminder-sweep` every hour) are the safety net:
+they query MongoDB for everything due, so a lost or failed job is caught on the next run. Both
+paths call the same `expireDue` / `remindDue` with conditional updates, so a booking changes once
+however many workers race for it. A sweep has no retries of its own — its retry is the next run.
+
+### Interview questions
+1. *Why does the dashboard read `getFailed` and filter, instead of `getJobCounts('failed')`?*
+   The count has no time in it; the question an operator asks does.
+2. *Why is a failed sweep not retried?* It is idempotent and scheduled every 5 minutes: the next
+   run is the retry, with fresh data.
+3. *Why job schedulers and not `@Cron` for the sweeps?* With several API instances a cron fires
+   in each; a scheduled job is taken by one worker.
+4. *What would make this alert useful beyond a badge?* Fire when N sweeps in a row fail, not on
+   one — one failure the system already healed is noise.
