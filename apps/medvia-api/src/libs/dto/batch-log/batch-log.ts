@@ -20,7 +20,7 @@ export class BatchRun {
 	finishedAt?: Date;
 }
 
-/** The API's booking queue: jobs waiting for their time, ready, running, failed. */
+/** The API's booking queue: jobs waiting for their time, ready, running, failed in the last 24 h. */
 @ObjectType()
 export class QueueCounts {
 	@Field(() => Int)

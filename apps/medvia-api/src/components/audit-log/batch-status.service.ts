@@ -7,6 +7,7 @@ import { BatchRun, BatchStatusView, QueueCounts } from '../../libs/dto/batch-log
 import { BatchName } from '../../libs/enums/batch.enum';
 import { T } from '../../libs/types/common';
 import { BOOKING_QUEUE } from '../booking/booking.jobs';
+import { FAILED_READ_LIMIT, recentFailures } from './batch-status.rules';
 
 /** A dashboard must not hang on Redis: BullMQ waits for a lost connection forever. */
 const QUEUE_TIMEOUT_MS = 1_000;
@@ -47,14 +48,28 @@ export class BatchStatusService {
 			setTimeout(() => resolve(null), QUEUE_TIMEOUT_MS),
 		);
 		try {
-			const counts = await Promise.race([
-				this.bookingQueue.getJobCounts('delayed', 'waiting', 'active', 'failed'),
-				timeout,
-			]);
-			return counts as QueueCounts | null;
+			const counts = await Promise.race([this.readCounts(), timeout]);
+			return counts;
 		} catch (err: any) {
 			this.logger.warn(`queue counts unavailable: ${err.message}`);
 			return null;
 		}
+	}
+
+	/**
+	 * `failed` is the last 24 hours only (recentFailures): Redis keeps a failed sweep for days,
+	 * and an old failure the next sweep already made up for is not a problem to show in red.
+	 */
+	private async readCounts(): Promise<QueueCounts> {
+		const [counts, failedJobs] = await Promise.all([
+			this.bookingQueue.getJobCounts('delayed', 'waiting', 'active'),
+			this.bookingQueue.getFailed(0, FAILED_READ_LIMIT - 1),
+		]);
+		return {
+			delayed: counts.delayed ?? 0,
+			waiting: counts.waiting ?? 0,
+			active: counts.active ?? 0,
+			failed: recentFailures(failedJobs, new Date()),
+		};
 	}
 }

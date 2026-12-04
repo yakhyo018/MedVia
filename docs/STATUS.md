@@ -7,6 +7,35 @@ _Last updated: 2026-10-15 — every planned backend milestone is done; frontend 
 Now the production release (frontend F9): `feature/seed-variety` (below) is ready, then a
 `DEMO_MODE` for production, Docker Compose files and the server (`medvia.tech`)._
 
+## Booking-queue "failed" badge: last 24 hours only (2026-12-01, branch `feature/queue-failed-window`)
+
+- The admin dashboard showed "1 failed" for weeks. The job was one `expiry-sweep` from 2026-11-03
+  16:31 KST that could not reach Atlas (`secureConnect` timed out after 30 s); every sweep after it
+  succeeded. Sweeps kept failures with `removeOnFail: 50` and no age, so the badge stayed red forever.
+- `batch-status.rules.ts` `recentFailures` + spec: the badge counts failed jobs whose `finishedOn`
+  is within 24 h (`getFailed`, newest 200). Sweeps now keep failures `{ age: 7 days, count: 50 }`,
+  the same week as the per-booking jobs. MedVia-next: the label reads "1 failed · 24 h" (5 locales).
+- Checked: tsc (API + batch), lint, 291 Jest tests, build; a throwaway local BullMQ queue — a
+  failed job counted, moved 25 h back, dropped from the count.
+- Production on 2026-11-25/26 (no code): 22,035 open slots added (until 2027-01-24, the nightly
+  `SLOT_TOPUP` job is planned, not built); `AI_MODEL_TRANSLATE` → `baidu/ernie-5.5-flash-preview:free`
+  (minimax was removed from OpenRouter). The OpenRouter key is free tier: 50 requests a day, shared
+  with local `.env`.
+
+## Navi in production (2026-11-17, branch `feature/navi-deploy`, docs only)
+
+- Navi runs beside MedVia on the server: `medvia-navi` (Qwen2.5-0.5B + LoRA, bfloat16 on the CPU,
+  3 GB cap, ~6 s per generated answer) + `medvia-navi-qdrant`, from
+  `/home/MedVia-project/medvia-navi` (`docker-compose.prod.yml`, joins `medvia_monorepo-network`,
+  no published port). Details in medvia-navi's `docs/STATUS.md` and README → Deploy.
+- Production `.env`: `NAVI_URL=http://medvia-navi:8100` + the key of `medvia-navi/.env`; API and
+  batch recreated. First `npm run navi:sync` in medvia-batch: 55 documents indexed; + 7 guides.
+- Checked from the API container: 401 without the key, an English question answered with its
+  source; port 8100 closed from outside. Free-form RU / UZ questions are refused (score < 0.80,
+  Navi's known weakness). Live: the user asked "How do I cancel a booking?" on medvia.tech `/cs`
+  (2026-11-17) → answer + 4 sources.
+- Navi is not in CI/CD: updated by hand with its `./deploy.sh` (docs/CI-CD.md).
+
 ## N2 Navi sync from medvia-batch (2026-11-08, branch `feature/navi`)
 
 - Batch `NAVI_SYNC` (03:30 Seoul, after RANK) + `npm run navi:sync`: live clinics, treatments,
